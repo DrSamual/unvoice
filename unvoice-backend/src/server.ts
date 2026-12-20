@@ -34,6 +34,14 @@ const generalLimiter = rateLimit({ windowMs: 60_000, max: 120, standardHeaders: 
 const authLimiter = rateLimit({ windowMs: 15 * 60_000, max: 20, standardHeaders: true, legacyHeaders: false });
 app.use(generalLimiter);
 
+app.get("/", (_req, res) => {
+  res.json({
+    service: "Unvoice Backend",
+    status: "live",
+    health: "/health"
+  });
+});
+
 // Health check (Render probes this endpoint)
 app.get("/health", async (_req, res) => {
   const dbStatus = await checkDatabaseHealth();

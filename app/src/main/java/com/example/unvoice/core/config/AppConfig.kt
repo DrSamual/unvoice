@@ -3,7 +3,7 @@ package com.example.unvoice.core.config
 object AppConfig {
     const val APP_VERSION = "1.0.0"
     const val POLICY_VERSION = "1.0"
-    const val DEFAULT_BACKEND_URL = "" // Set in Settings or via Render deployment URL (e.g. https://unvoice-backend.onrender.com)
+    const val DEFAULT_BACKEND_URL = "https://unvoice-backend.onrender.com"
     const val CONTACT_SUPPORT_EMAIL = "support@unvoice.example"
 
     val SUPPORTED_LANGUAGES = listOf(
