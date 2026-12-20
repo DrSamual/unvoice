@@ -47,8 +47,13 @@ export function attachSignaling(io: Server): void {
     }
   });
 
+  const emitPresence = () => {
+    io.emit("presence:update", { activeUsers: io.sockets.sockets.size });
+  };
+
   io.on("connection", (socket: Socket) => {
     const session = socket.data.session as { id: string; session_ref: string; display_alias: string };
+    emitPresence();
 
     socket.on("queue:join", async (payload: { language?: string; interests?: string[]; matchingMode?: string }) => {
       try {
@@ -153,6 +158,7 @@ export function attachSignaling(io: Server): void {
     socket.on("disconnect", () => {
       matchEngine.remove(session.id);
       void handleLeave(undefined, "disconnected");
+      emitPresence();
     });
   });
 }

@@ -170,11 +170,18 @@ class AdminTokenVault(context: Context) {
         return gen.generateKey()
     }
 
+    companion object {
+        const val DEFAULT_BACKEND_URL = "https://unvoice-backend.onrender.com"
+    }
+
     fun saveBackendUrl(url: String) {
         prefs.edit().putString("backend_url", url.trim().trimEnd('/')).apply()
     }
 
-    fun readBackendUrl(): String = prefs.getString("backend_url", "") ?: ""
+    fun readBackendUrl(): String {
+        val saved = prefs.getString("backend_url", null)?.trim()
+        return if (saved.isNullOrBlank()) DEFAULT_BACKEND_URL else saved
+    }
 
     fun saveAdminSession(token: String, email: String, role: String) {
         runCatching {

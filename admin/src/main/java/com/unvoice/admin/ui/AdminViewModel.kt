@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class AdminUiState(
-    val backendUrl: String = "",
+    val backendUrl: String = AdminTokenVault.DEFAULT_BACKEND_URL,
     val isAuthenticated: Boolean = false,
     val adminEmail: String? = null,
     val adminRole: String? = null,
@@ -34,6 +34,7 @@ data class AdminUiState(
     val reports: List<AdminReportItem> = emptyList(),
     val reportStatusFilter: String = "pending",
     val sessions: List<AdminSessionItem> = emptyList(),
+    val sessionQuery: String = "",
     val settings: SystemSettingsDto = SystemSettingsDto(),
     val auditLogs: List<AuditLogItem> = emptyList()
 )
@@ -60,13 +61,13 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signIn(url: String, email: String, password: String, totp: String) {
-        val cleanUrl = url.trim().trimEnd('/')
+        val cleanUrl = url.trim().trimEnd('/').ifBlank { AdminTokenVault.DEFAULT_BACKEND_URL }
         if (!cleanUrl.startsWith("https://")) {
-            _uiState.update { it.copy(error = "Render backend URL must start with https://") }
+            _uiState.update { it.copy(error = "Server URL must start with https://") }
             return
         }
         if (email.isBlank() || password.isBlank()) {
-            _uiState.update { it.copy(error = "Enter your administrator email and password.") }
+            _uiState.update { it.copy(error = "Please enter both email and password.") }
             return
         }
         vault.saveBackendUrl(cleanUrl)
@@ -75,7 +76,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val client = AdminApiFactory.build(cleanUrl) { null }
-                        ?: throw IllegalStateException("Invalid backend URL.")
+                        ?: throw IllegalStateException("Invalid server URL.")
                     client.login(AdminLoginRequest(email.trim(), password, totp.trim().ifBlank { null }))
                 }
             }
@@ -87,7 +88,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                         isAuthenticated = true,
                         adminEmail = res.adminEmail,
                         adminRole = res.role,
-                        notice = "Signed in as ${res.role}"
+                        notice = "Signed in."
                     )
                 }
                 refreshAll()
@@ -95,7 +96,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = err.message ?: "Authentication failed. Verify credentials and server URL."
+                        error = friendlyError(err, "Sign-in failed. Check your email, password, or internet.")
                     )
                 }
             }
@@ -119,16 +120,20 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) {
                 val metricsRes = runCatching { client.getDashboard() }
                 val reportsRes = runCatching { client.getReports(_uiState.value.reportStatusFilter) }
+                val sessionsRes = runCatching { client.searchSessions(_uiState.value.sessionQuery.trim()) }
                 val settingsRes = runCatching { client.getSettings() }
                 val logsRes = runCatching { client.getAuditLogs() }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         metrics = metricsRes.getOrNull() ?: it.metrics,
-                        reports = reportsRes.getOrDefault(emptyList()),
+                        reports = reportsRes.getOrDefault(it.reports),
+                        sessions = sessionsRes.getOrDefault(it.sessions),
                         settings = settingsRes.getOrNull() ?: it.settings,
-                        auditLogs = logsRes.getOrDefault(emptyList()),
-                        error = metricsRes.exceptionOrNull()?.message
+                        auditLogs = logsRes.getOrDefault(it.auditLogs),
+                        error = metricsRes.exceptionOrNull()?.let { err ->
+                            friendlyError(err, "Could not reach the server. Tap Refresh to try again.")
+                        }
                     )
                 }
             }
@@ -141,7 +146,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { client.getReports(status) } }
             res.onSuccess { list -> _uiState.update { it.copy(reports = list) } }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not load reports.")) } }
         }
     }
 
@@ -152,23 +157,30 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { client.resolveReport(id, ResolveReportRequest(status, notes)) }
             }
             res.onSuccess {
-                _uiState.update { it.copy(notice = "Report updated to $status.") }
+                _uiState.update { it.copy(notice = "Report marked as $status.") }
                 refreshAll()
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }.onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not update report.")) } }
         }
     }
 
     fun searchSessions(query: String) {
         val client = api() ?: return
+        _uiState.update { it.copy(sessionQuery = query) }
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { client.searchSessions(query.trim()) } }
             res.onSuccess { list -> _uiState.update { it.copy(sessions = list) } }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not load users.")) } }
         }
     }
 
     fun restrictSession(ref: String, action: String, reason: String) {
         val client = api() ?: return
+        val label = when (action) {
+            "temp_suspend" -> "Suspended for 24 hours."
+            "perm_suspend" -> "Permanently banned."
+            "unban" -> "User unbanned."
+            else -> "Action applied."
+        }
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
@@ -176,9 +188,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             res.onSuccess {
-                _uiState.update { it.copy(notice = "Action '$action' applied to $ref.") }
+                _uiState.update { it.copy(notice = label) }
                 refreshAll()
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }.onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not update user status.")) } }
         }
     }
 
@@ -187,9 +199,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { client.updateSettings(next) } }
             res.onSuccess {
-                _uiState.update { it.copy(settings = next, notice = "System settings saved.") }
+                _uiState.update { it.copy(settings = next, notice = "Saved.") }
                 refreshAll()
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }.onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not save settings.")) } }
         }
     }
 
@@ -198,13 +210,25 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { client.emergencyShutdown() } }
             res.onSuccess {
-                _uiState.update { it.copy(notice = "Emergency shutdown activated. Matching disabled.") }
+                _uiState.update { it.copy(notice = "Voice matching paused.") }
                 refreshAll()
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }.onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not pause service.")) } }
         }
     }
 
     fun clearMessages() {
         _uiState.update { it.copy(error = null, notice = null) }
+    }
+
+    private fun friendlyError(err: Throwable, fallback: String): String {
+        val msg = err.message.orEmpty()
+        return when {
+            msg.contains("401") -> "Session expired or wrong login details."
+            msg.contains("503") -> "Server is starting up or database is not ready yet."
+            msg.contains("Unable to resolve host") || msg.contains("timeout", ignoreCase = true) ->
+                "Cannot reach server. Check your internet connection."
+            msg.isNotBlank() -> msg
+            else -> fallback
+        }
     }
 }

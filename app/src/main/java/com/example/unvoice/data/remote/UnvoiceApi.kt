@@ -5,6 +5,7 @@ import com.example.unvoice.data.models.CreateSessionRequest
 import com.example.unvoice.data.models.EndCallRequest
 import com.example.unvoice.data.models.HealthResponse
 import com.example.unvoice.data.models.PreferencesPayload
+import com.example.unvoice.data.models.PresenceResponse
 import com.example.unvoice.data.models.RefreshSessionResponse
 import com.example.unvoice.data.models.ReportRequest
 import com.example.unvoice.data.models.SessionResponse
@@ -27,6 +28,9 @@ import java.util.concurrent.TimeUnit
 interface UnvoiceApi {
     @GET("health")
     suspend fun getHealth(): HealthResponse
+
+    @GET("api/v1/presence")
+    suspend fun getPresence(): PresenceResponse
 
     @POST("api/v1/session/create")
     suspend fun createSession(@Body request: CreateSessionRequest): SessionResponse

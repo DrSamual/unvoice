@@ -21,6 +21,9 @@ export function isTurnConfigured(): boolean {
   if (env.TURN_PROVIDER === "coturn_hmac") {
     return Boolean(env.TURN_STATIC_URLS && env.TURN_API_SECRET);
   }
+  if (env.TURN_PROVIDER === "static") {
+    return Boolean(env.TURN_STATIC_URLS && env.TURN_USERNAME && env.TURN_API_SECRET);
+  }
   return false;
 }
 
@@ -29,6 +32,16 @@ export function isTurnConfigured(): boolean {
  */
 export async function generateTurnCredentials(sessionRef: string): Promise<TurnCredentialsPayload> {
   const ttl = env.TURN_TTL;
+
+  if (env.TURN_PROVIDER === "static" && env.TURN_STATIC_URLS && env.TURN_USERNAME && env.TURN_API_SECRET) {
+    const urls = env.TURN_STATIC_URLS.split(",").map((u) => u.trim()).filter(Boolean);
+    return {
+      iceServers: [{ urls, username: env.TURN_USERNAME, credential: env.TURN_API_SECRET }],
+      ttlSeconds: ttl,
+      relayOnlyRequired: true,
+      provider: "static"
+    };
+  }
 
   if (env.TURN_PROVIDER === "coturn_hmac" && env.TURN_STATIC_URLS && env.TURN_API_SECRET) {
     const expiresUnix = Math.floor(Date.now() / 1000) + ttl;

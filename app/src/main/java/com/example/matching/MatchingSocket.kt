@@ -16,6 +16,7 @@ interface SignalingListener {
     fun onWebRtcIceCandidate(roomId: String, sdpMid: String, sdpMLineIndex: Int, candidate: String)
     fun onPartnerDisconnected(roomId: String)
     fun onServerError(message: String)
+    fun onPresenceUpdated(activeUsers: Int) {}
 }
 
 /**
@@ -109,6 +110,13 @@ class MatchingSocket(private val listener: SignalingListener) {
             val obj = args.firstOrNull() as? JSONObject
             val msg = obj?.optString("message", "Server rejected request") ?: "Server error"
             listener.onServerError(msg)
+        }
+        s.on("presence:update") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val count = obj.optInt("activeUsers", -1)
+            if (count >= 0) {
+                listener.onPresenceUpdated(count)
+            }
         }
 
         s.connect()

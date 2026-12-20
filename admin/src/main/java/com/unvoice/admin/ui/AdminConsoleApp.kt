@@ -1,7 +1,11 @@
 package com.unvoice.admin.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -18,24 +23,35 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.People
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,10 +73,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.unvoice.admin.R
+import com.unvoice.admin.data.AdminSessionItem
 import com.unvoice.admin.theme.AdminAmber
 import com.unvoice.admin.theme.AdminBgMid
 import com.unvoice.admin.theme.AdminBorderTop
@@ -104,7 +123,9 @@ private fun AdminLoginScreen(
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var totp by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     AdminGlassBackground {
         Scaffold(
@@ -115,13 +136,14 @@ private fun AdminLoginScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(24.dp),
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
                 contentAlignment = Alignment.Center
             ) {
                 AdminGlassCard(
                     strong = true,
                     padding = 24.dp,
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp)
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
@@ -129,69 +151,95 @@ private fun AdminLoginScreen(
                             contentDescription = "Unvoice Admin Logo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(1.dp, AdminBorderTop, RoundedCornerShape(16.dp))
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text("Unvoice Admin", style = MaterialTheme.typography.headlineMedium, color = AdminText)
-                            Text("Moderation & Infra Console", style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
+                            Text("Simple Control Panel", style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
                         }
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text("Render Backend URL (HTTPS)") },
-                        placeholder = { Text("https://unvoice-backend.onrender.com") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("admin_url_input")
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
-                        label = { Text("Admin Email") },
+                        label = { Text("Email") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("admin_email_input")
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text("Password") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showPassword) "Hide password" else "Show password"
+                                )
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("admin_password_input")
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = totp,
-                        onValueChange = { totp = it },
-                        label = { Text("MFA / TOTP Code (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("admin_totp_input")
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    TextButton(
+                        onClick = { showAdvanced = !showAdvanced },
+                        modifier = Modifier.align(Alignment.Start)
+                    ) {
+                        Text(if (showAdvanced) "Hide advanced options" else "Advanced options", color = AdminMuted)
+                        Icon(
+                            imageVector = if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = AdminMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showAdvanced) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = url,
+                                onValueChange = { url = it },
+                                label = { Text("Server URL") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_url_input")
+                            )
+                            OutlinedTextField(
+                                value = totp,
+                                onValueChange = { totp = it },
+                                label = { Text("2FA Code (if enabled)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("admin_totp_input")
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     if (isLoading) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = AdminCyan)
+                        Box(modifier = Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AdminIndigo, modifier = Modifier.size(28.dp))
                         }
                     } else {
                         AdminActionButton(
-                            text = "Sign In Securely",
+                            text = "Sign In",
                             onClick = { onSignIn(url, email, password, totp) },
                             modifier = Modifier.fillMaxWidth(),
                             testTag = "admin_login_button"
                         )
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        "No credentials are stored in this APK. All admin actions are verified server-side and logged in Neon DB.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AdminMuted
-                    )
                 }
             }
         }
@@ -205,24 +253,36 @@ private fun AdminAuthenticatedShell(
     snackbarHostState: SnackbarHostState
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    val pendingCount = state.metrics?.pendingReports ?: 0
     val tabs = listOf(
-        "Overview" to Icons.Rounded.Dashboard,
+        "Home" to Icons.Rounded.Home,
         "Reports" to Icons.Rounded.Flag,
-        "Sessions" to Icons.Rounded.People,
-        "Controls" to Icons.Rounded.Settings
+        "Users" to Icons.Rounded.People
     )
+
+    BackHandler(enabled = selectedTab != 0) {
+        selectedTab = 0
+    }
 
     AdminGlassBackground {
         Scaffold(
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                NavigationBar(containerColor = AdminBgMid.copy(alpha = 0.92f)) {
+                NavigationBar(containerColor = AdminBgMid.copy(alpha = 0.94f)) {
                     tabs.forEachIndexed { index, (label, icon) ->
                         NavigationBarItem(
                             selected = selectedTab == index,
                             onClick = { selectedTab = index },
-                            icon = { Icon(icon, contentDescription = label) },
+                            icon = {
+                                if (index == 1 && pendingCount > 0) {
+                                    BadgedBox(badge = { Badge { Text("$pendingCount") } }) {
+                                        Icon(icon, contentDescription = label)
+                                    }
+                                } else {
+                                    Icon(icon, contentDescription = label)
+                                }
+                            },
                             label = { Text(label) }
                         )
                     }
@@ -243,11 +303,17 @@ private fun AdminAuthenticatedShell(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(tabs[selectedTab].first, style = MaterialTheme.typography.headlineMedium, color = AdminText)
-                        Text(
-                            "${state.adminEmail ?: "Admin"} • ${state.adminRole ?: "moderator"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AdminCyan
+                        if (!state.adminEmail.isNullOrBlank()) {
+                            Text(state.adminEmail, style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
+                        }
+                    }
+                    if (state.isLoading) {
+                        CircularProgressIndicator(
+                            color = AdminIndigo,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp).padding(end = 2.dp)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
                     IconButton(onClick = { vm.refreshAll() }, modifier = Modifier.testTag("admin_refresh_button")) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = AdminText)
@@ -258,10 +324,9 @@ private fun AdminAuthenticatedShell(
                 }
 
                 when (selectedTab) {
-                    0 -> OverviewTab(state)
+                    0 -> HomeTab(state, vm, onOpenReports = { selectedTab = 1 })
                     1 -> ReportsTab(state, vm)
-                    2 -> SessionsTab(state, vm)
-                    3 -> ControlsTab(state, vm)
+                    2 -> UsersAndSettingsTab(state, vm)
                 }
             }
         }
@@ -269,8 +334,14 @@ private fun AdminAuthenticatedShell(
 }
 
 @Composable
-private fun OverviewTab(state: AdminUiState) {
+private fun HomeTab(
+    state: AdminUiState,
+    vm: AdminViewModel,
+    onOpenReports: () -> Unit
+) {
     val m = state.metrics
+    var showPauseConfirm by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -278,57 +349,158 @@ private fun OverviewTab(state: AdminUiState) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (m == null) {
-            AdminGlassCard(strong = true) {
-                Text("Waiting for live server metrics", style = MaterialTheme.typography.titleLarge, color = AdminText)
+        // Big clear service status card
+        val isLive = m != null && m.matchingEnabled && !m.maintenanceMode && m.databaseStatus == "connected"
+        val statusColor = when {
+            m == null -> AdminMuted
+            m.databaseStatus != "connected" || !m.turnConfigured -> AdminAmber
+            isLive -> AdminEmerald
+            else -> AdminAmber
+        }
+        val statusTitle = when {
+            m == null -> "Connecting..."
+            m.maintenanceMode -> "Maintenance Mode"
+            !m.matchingEnabled -> "Calls Paused"
+            m.databaseStatus != "connected" -> "Database Issue"
+            !m.turnConfigured -> "Voice Relay Setup Needed"
+            else -> "Service is Live"
+        }
+
+        AdminGlassCard(strong = true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(statusColor)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(statusTitle, style = MaterialTheme.typography.titleLarge, color = AdminText)
+            }
+            if (m != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AdminStatusBadge("Server OK", AdminEmerald)
+                    AdminStatusBadge(
+                        label = if (m.databaseStatus == "connected") "DB Ready" else "DB Off",
+                        color = if (m.databaseStatus == "connected") AdminEmerald else AdminRose
+                    )
+                    AdminStatusBadge(
+                        label = if (m.turnConfigured) "Voice OK" else "No TURN",
+                        color = if (m.turnConfigured) AdminCyan else AdminAmber
+                    )
+                }
+            } else {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "No fabricated statistics are ever shown. Ensure your Render backend & Neon PostgreSQL database are reachable, then tap Refresh.",
+                    "Tap the refresh icon above to load live status.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AdminMuted
                 )
             }
-        } else {
+        }
+
+        // 2x2 simple live numbers
+        if (m != null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Total Sessions", m.totalSessions.toString(), AdminCyan, Modifier.weight(1f))
-                MetricCard("Active Users", m.activeSessions.toString(), AdminEmerald, Modifier.weight(1f))
+                MetricTile("Online", m.activeSessions.toString(), AdminEmerald, Modifier.weight(1f))
+                MetricTile("Active Calls", m.activeCalls.toString(), AdminIndigo, Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Active Calls", m.activeCalls.toString(), AdminIndigo, Modifier.weight(1f))
-                MetricCard("Waiting Queue", m.waitingQueue.toString(), AdminCyan, Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("Pending Reports", m.pendingReports.toString(), AdminAmber, Modifier.weight(1f))
-                MetricCard("Suspended", m.suspendedSessions.toString(), AdminRose, Modifier.weight(1f))
-            }
-            AdminGlassCard(strong = true) {
-                Text("Infrastructure Health", style = MaterialTheme.typography.titleLarge, color = AdminText)
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdminStatusBadge("API: ${m.backendStatus}", AdminEmerald)
-                    AdminStatusBadge("Neon DB: ${m.databaseStatus}", if (m.databaseStatus == "connected") AdminEmerald else AdminRose)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdminStatusBadge(
-                        "TURN: ${if (m.turnConfigured) m.turnProvider else "Missing"}",
-                        if (m.turnConfigured) AdminCyan else AdminAmber
-                    )
-                    AdminStatusBadge(
-                        if (m.matchingEnabled && !m.maintenanceMode) "Matching Live" else "Paused",
-                        if (m.matchingEnabled && !m.maintenanceMode) AdminEmerald else AdminAmber
-                    )
-                }
+                MetricTile("Waiting", m.waitingQueue.toString(), AdminCyan, Modifier.weight(1f))
+                MetricTile(
+                    label = "Pending Reports",
+                    value = m.pendingReports.toString(),
+                    color = if (m.pendingReports > 0) AdminRose else AdminMuted,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenReports
+                )
             }
         }
+
+        // Quick On/Off Controls right on Home
+        AdminGlassCard(strong = true) {
+            Text("Quick Controls", style = MaterialTheme.typography.titleLarge, color = AdminText)
+            Spacer(modifier = Modifier.height(8.dp))
+            ToggleRow(
+                title = "Voice Matching",
+                subtitle = if (state.settings.matchingEnabled) "Users can connect now" else "New calls are paused",
+                checked = state.settings.matchingEnabled,
+                onCheckedChange = { vm.updateSettings(state.settings.copy(matchingEnabled = it)) }
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            ToggleRow(
+                title = "Maintenance Mode",
+                subtitle = "Temporarily pause app for updates",
+                checked = state.settings.maintenanceMode,
+                onCheckedChange = { vm.updateSettings(state.settings.copy(maintenanceMode = it)) }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { showPauseConfirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AdminRose),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_emergency_shutdown")
+            ) {
+                Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Pause Everything Now", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+
+    if (showPauseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showPauseConfirm = false },
+            title = { Text("Pause everything?") },
+            text = { Text("New voice calls will stop immediately until you turn them back on.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPauseConfirm = false
+                    vm.triggerEmergencyShutdown()
+                }) { Text("Pause Now", color = AdminRose) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPauseConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
 @Composable
-private fun MetricCard(label: String, value: String, color: Color, modifier: Modifier) {
-    AdminGlassCard(modifier = modifier, strong = true) {
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = AdminText)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    AdminGlassCard(modifier = modifier, strong = true, onClick = onClick) {
         Text(value, style = MaterialTheme.typography.headlineLarge, color = color)
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
     }
 }
@@ -336,218 +508,293 @@ private fun MetricCard(label: String, value: String, color: Color, modifier: Mod
 @Composable
 private fun ReportsTab(state: AdminUiState, vm: AdminViewModel) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-            listOf("pending", "reviewed", "resolved").forEach { status ->
-                TextButton(
-                    onClick = { vm.loadReports(status) },
-                    modifier = Modifier.testTag("admin_filter_$status")
-                ) {
-                    AdminStatusBadge(
-                        label = status.replaceFirstChar { it.uppercase() },
-                        color = if (state.reportStatusFilter == status) AdminCyan else AdminMuted
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 10.dp)
+        ) {
+            listOf("pending" to "Pending", "resolved" to "Resolved", "dismissed" to "Dismissed").forEach { (key, label) ->
+                FilterChip(
+                    selected = state.reportStatusFilter == key,
+                    onClick = { vm.loadReports(key) },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("admin_filter_$key")
+                )
+            }
+        }
+
+        if (state.reports.isEmpty()) {
+            AdminGlassCard(strong = true, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = AdminEmerald)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "No ${state.reportStatusFilter} reports right now.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = AdminText
                     )
                 }
             }
-        }
-        if (state.reports.isEmpty()) {
-            AdminGlassCard(modifier = Modifier.padding(top = 12.dp)) {
-                Text("No reports in '${state.reportStatusFilter}' queue.", color = AdminMuted)
-            }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
                 items(state.reports, key = { it.id }) { report ->
-                    AdminGlassCard(strong = report.category == "child_safety") {
+                    val urgent = report.category == "child_safety"
+                    AdminGlassCard(strong = urgent) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(report.category.uppercase(), style = MaterialTheme.typography.labelLarge, color = if (report.category == "child_safety") AdminRose else AdminAmber, modifier = Modifier.weight(1f))
-                            AdminStatusBadge(report.status, AdminCyan)
+                            Text(
+                                text = report.category.replace("_", " ").replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (urgent) AdminRose else AdminAmber,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (urgent) {
+                                AdminStatusBadge("Urgent", AdminRose)
+                            }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(report.details.ifBlank { "No notes submitted." }, style = MaterialTheme.typography.bodyMedium, color = AdminText)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Reported: ${report.reportedRef ?: "unknown"} • ${report.createdAt}", style = MaterialTheme.typography.labelSmall, color = AdminMuted)
+                        Text(
+                            text = report.details.ifBlank { "No details provided." },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AdminText
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "User: ${report.reportedRef ?: "unknown"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AdminMuted
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { vm.resolveReport(report.id, "resolved", "Reviewed in Admin APK") }) {
-                                Text("Resolve", color = AdminEmerald)
+                        if (report.status == "pending") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { vm.resolveReport(report.id, "resolved", "Resolved in Admin App") },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AdminEmerald),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text("Resolve")
+                                }
+                                report.reportedRef?.let { ref ->
+                                    Button(
+                                        onClick = { vm.restrictSession(ref, "temp_suspend", "Report ${report.id}") },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AdminRose),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Ban 24h")
+                                    }
+                                }
                             }
-                            TextButton(onClick = { vm.resolveReport(report.id, "dismissed", "Dismissed") }) {
+                            TextButton(
+                                onClick = { vm.resolveReport(report.id, "dismissed", "Dismissed") },
+                                modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)
+                            ) {
                                 Text("Dismiss", color = AdminMuted)
                             }
-                            report.reportedRef?.let { ref ->
-                                TextButton(onClick = { vm.restrictSession(ref, "temp_suspend", "Report ${report.id}") }) {
-                                    Text("Suspend 24h", color = AdminRose)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsersAndSettingsTab(state: AdminUiState, vm: AdminViewModel) {
+    var query by remember { mutableStateOf(state.sessionQuery) }
+    var showServerSettings by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
+    var permBanTarget by remember { mutableStateOf<AdminSessionItem?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search user name or ID") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("admin_session_search")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(onClick = { vm.searchSessions(query) }) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Search users", tint = AdminIndigo)
+                }
+            }
+        }
+
+        if (state.sessions.isEmpty()) {
+            item {
+                AdminGlassCard {
+                    Text(
+                        text = if (query.isBlank()) "No users found yet." else "No users matched \"$query\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AdminMuted
+                    )
+                }
+            }
+        } else {
+            items(state.sessions, key = { it.sessionRef }) { s ->
+                val isActive = s.status == "active"
+                AdminGlassCard(strong = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(s.displayAlias, style = MaterialTheme.typography.titleMedium, color = AdminText)
+                            Text(s.sessionRef, style = MaterialTheme.typography.labelSmall, color = AdminMuted)
+                        }
+                        AdminStatusBadge(
+                            label = if (isActive) "Active" else "Banned",
+                            color = if (isActive) AdminEmerald else AdminRose
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isActive) {
+                            OutlinedButton(
+                                onClick = { vm.restrictSession(s.sessionRef, "temp_suspend", "Manual moderation") },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AdminAmber),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) {
+                                Text("Ban 24h")
+                            }
+                            TextButton(
+                                onClick = { permBanTarget = s },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Perm Ban", color = AdminRose)
+                            }
+                        } else {
+                            Button(
+                                onClick = { vm.restrictSession(s.sessionRef, "unban", "Reinstated") },
+                                colors = ButtonDefaults.buttonColors(containerColor = AdminEmerald),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text("Unban User")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collapsible Server Settings (keeps daily UX clean)
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
+            AdminGlassCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { showServerSettings = !showServerSettings },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("More Settings", style = MaterialTheme.typography.titleMedium, color = AdminText, modifier = Modifier.weight(1f))
+                    Icon(
+                        if (showServerSettings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = AdminMuted
+                    )
+                }
+                AnimatedVisibility(visible = showServerSettings) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        var cooldownText by remember(state.settings.skipCooldownSeconds) {
+                            mutableStateOf(state.settings.skipCooldownSeconds.toString())
+                        }
+                        var reportLimitText by remember(state.settings.maxReportsPerHour) {
+                            mutableStateOf(state.settings.maxReportsPerHour.toString())
+                        }
+                        OutlinedTextField(
+                            value = cooldownText,
+                            onValueChange = { cooldownText = it.filter(Char::isDigit).take(3) },
+                            label = { Text("Skip cooldown (seconds)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = reportLimitText,
+                            onValueChange = { reportLimitText = it.filter(Char::isDigit).take(3) },
+                            label = { Text("Max reports per hour") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        AdminActionButton(
+                            text = "Save Settings",
+                            onClick = {
+                                vm.updateSettings(
+                                    state.settings.copy(
+                                        skipCooldownSeconds = cooldownText.toIntOrNull()?.coerceIn(0, 120) ?: 5,
+                                        maxReportsPerHour = reportLimitText.toIntOrNull()?.coerceIn(1, 100) ?: 10
+                                    )
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "admin_save_settings_button"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Collapsible Activity Log
+        item {
+            AdminGlassCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { showLogs = !showLogs },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Recent Activity", style = MaterialTheme.typography.titleMedium, color = AdminText, modifier = Modifier.weight(1f))
+                    Icon(
+                        if (showLogs) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = AdminMuted
+                    )
+                }
+                AnimatedVisibility(visible = showLogs) {
+                    Column(modifier = Modifier.padding(top = 6.dp)) {
+                        if (state.auditLogs.isEmpty()) {
+                            Text("No recent activity yet.", color = AdminMuted, style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            state.auditLogs.take(10).forEach { log ->
+                                Column(modifier = Modifier.padding(vertical = 5.dp)) {
+                                    Text(log.summary, style = MaterialTheme.typography.bodyMedium, color = AdminText)
+                                    Text("${log.adminEmail} • ${log.action}", style = MaterialTheme.typography.labelSmall, color = AdminMuted)
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SessionsTab(state: AdminUiState, vm: AdminViewModel) {
-    var query by remember { mutableStateOf("") }
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Search session ref or alias") },
-                singleLine = true,
-                modifier = Modifier.weight(1f).testTag("admin_session_search")
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(onClick = { vm.searchSessions(query) }) {
-                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = AdminCyan)
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(state.sessions, key = { it.sessionRef }) { s ->
-                AdminGlassCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(s.displayAlias, style = MaterialTheme.typography.titleMedium, color = AdminText)
-                            Text(s.sessionRef, style = MaterialTheme.typography.labelSmall, color = AdminMuted)
-                        }
-                        AdminStatusBadge(s.status, if (s.status == "active") AdminEmerald else AdminRose)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.restrictSession(s.sessionRef, "temp_suspend", "Manual moderation") }) {
-                            Text("Temp Ban", color = AdminAmber)
-                        }
-                        TextButton(onClick = { vm.restrictSession(s.sessionRef, "perm_suspend", "Severe policy violation") }) {
-                            Text("Perm Ban", color = AdminRose)
-                        }
-                        TextButton(onClick = { vm.restrictSession(s.sessionRef, "unban", "Reinstated") }) {
-                            Text("Unban", color = AdminEmerald)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ControlsTab(state: AdminUiState, vm: AdminViewModel) {
-    var showShutdownConfirm by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AdminGlassCard(strong = true) {
-            Text("System Controls", style = MaterialTheme.typography.titleLarge, color = AdminText)
-            Spacer(modifier = Modifier.height(10.dp))
-            var cooldownText by remember(state.settings.skipCooldownSeconds) {
-                mutableStateOf(state.settings.skipCooldownSeconds.toString())
-            }
-            var reportLimitText by remember(state.settings.maxReportsPerHour) {
-                mutableStateOf(state.settings.maxReportsPerHour.toString())
-            }
-            var turnTtlText by remember(state.settings.turnTtlSeconds) {
-                mutableStateOf(state.settings.turnTtlSeconds.toString())
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Matching Queue Enabled", modifier = Modifier.weight(1f), color = AdminText)
-                Switch(
-                    checked = state.settings.matchingEnabled,
-                    onCheckedChange = { vm.updateSettings(state.settings.copy(matchingEnabled = it)) }
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Maintenance Mode", modifier = Modifier.weight(1f), color = AdminText)
-                Switch(
-                    checked = state.settings.maintenanceMode,
-                    onCheckedChange = { vm.updateSettings(state.settings.copy(maintenanceMode = it)) }
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = cooldownText,
-                    onValueChange = { cooldownText = it.filter(Char::isDigit).take(3) },
-                    label = { Text("Skip Cooldown (s)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = reportLimitText,
-                    onValueChange = { reportLimitText = it.filter(Char::isDigit).take(3) },
-                    label = { Text("Reports / hr") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = turnTtlText,
-                onValueChange = { turnTtlText = it.filter(Char::isDigit).take(4) },
-                label = { Text("TURN Credential TTL (seconds)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            AdminActionButton(
-                text = "Save Server Parameters",
-                onClick = {
-                    vm.updateSettings(
-                        state.settings.copy(
-                            skipCooldownSeconds = cooldownText.toIntOrNull()?.coerceIn(0, 120) ?: 5,
-                            maxReportsPerHour = reportLimitText.toIntOrNull()?.coerceIn(1, 100) ?: 10,
-                            turnTtlSeconds = turnTtlText.toIntOrNull()?.coerceIn(60, 3600) ?: 600
-                        )
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "admin_save_settings_button"
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            AdminActionButton(
-                text = "EMERGENCY SHUTDOWN",
-                onClick = { showShutdownConfirm = true },
-                colors = listOf(AdminRose, Color(0xFFB91C1C)),
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "admin_emergency_shutdown"
-            )
-        }
-
-        AdminGlassCard {
-            Text("Recent Audit Logs", style = MaterialTheme.typography.titleLarge, color = AdminText)
-            Spacer(modifier = Modifier.height(8.dp))
-            if (state.auditLogs.isEmpty()) {
-                Text("No audit entries returned yet.", color = AdminMuted, style = MaterialTheme.typography.bodyMedium)
-            } else {
-                state.auditLogs.take(15).forEach { log ->
-                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                        Text("${log.action} — ${log.summary}", style = MaterialTheme.typography.bodyMedium, color = AdminText)
-                        Text("${log.adminEmail} • ${log.createdAt}", style = MaterialTheme.typography.labelSmall, color = AdminMuted)
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
-    if (showShutdownConfirm) {
+    permBanTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { showShutdownConfirm = false },
-            title = { Text("Activate Emergency Shutdown?") },
-            text = { Text("This immediately disables new matching and enables maintenance mode across the backend.") },
+            onDismissRequest = { permBanTarget = null },
+            title = { Text("Permanently ban ${target.displayAlias}?") },
+            text = { Text("This user will not be able to connect unless you unban them later.") },
             confirmButton = {
                 TextButton(onClick = {
-                    showShutdownConfirm = false
-                    vm.triggerEmergencyShutdown()
-                }) { Text("Shutdown", color = AdminRose) }
+                    val ref = target.sessionRef
+                    permBanTarget = null
+                    vm.restrictSession(ref, "perm_suspend", "Permanent ban by admin")
+                }) { Text("Perm Ban", color = AdminRose) }
             },
             dismissButton = {
-                TextButton(onClick = { showShutdownConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { permBanTarget = null }) { Text("Cancel") }
             }
         )
     }

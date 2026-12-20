@@ -42,17 +42,39 @@ app.get("/", (_req, res) => {
   });
 });
 
+async function computeActiveUsers(): Promise<number> {
+  const socketCount = io ? io.sockets.sockets.size : 0;
+  let dbRecentCount = 0;
+  if (pool) {
+    const { rows } = await pool
+      .query(
+        `SELECT COUNT(*)::int AS active
+         FROM anonymous_sessions
+         WHERE status = 'active'
+           AND expires_at > NOW()
+           AND last_active_at > NOW() - INTERVAL '5 minutes'`
+      )
+      .catch(() => ({ rows: [] }));
+    if (rows[0] && typeof rows[0].active === "number") {
+      dbRecentCount = rows[0].active;
+    }
+  }
+  return Math.max(socketCount, dbRecentCount);
+}
+
 // Health check (Render probes this endpoint)
 app.get("/health", async (_req, res) => {
   const dbStatus = await checkDatabaseHealth();
   let matchingEnabled = true;
   let maintenanceMode = false;
+  let activeUsers = 0;
   if (pool && dbStatus === "connected") {
     const { rows } = await pool.query(`SELECT matching_enabled, maintenance_mode FROM system_settings WHERE id = 1`).catch(() => ({ rows: [] }));
     if (rows[0]) {
       matchingEnabled = rows[0].matching_enabled;
       maintenanceMode = rows[0].maintenance_mode;
     }
+    activeUsers = await computeActiveUsers();
   }
   res.json({
     status: "ok",
@@ -60,8 +82,27 @@ app.get("/health", async (_req, res) => {
     turnConfigured: isTurnConfigured(),
     matchingEnabled,
     maintenanceMode,
+    activeUsers,
     timestamp: new Date().toISOString()
   });
+});
+
+// Lightweight aggregate presence endpoint for the User App (no PII or session details)
+app.get("/api/v1/presence", async (req, res) => {
+  if (pool) {
+    const auth = req.headers.authorization || "";
+    const raw = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    if (raw.length >= 16) {
+      await pool
+        .query(
+          `UPDATE anonymous_sessions SET last_active_at = NOW() WHERE token_hash = $1 AND status = 'active'`,
+          [hashToken(raw)]
+        )
+        .catch(() => undefined);
+    }
+  }
+  const activeUsers = await computeActiveUsers();
+  res.json({ activeUsers });
 });
 
 // Middleware: anonymous session auth

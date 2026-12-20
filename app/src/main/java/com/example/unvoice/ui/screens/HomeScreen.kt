@@ -183,7 +183,16 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(40.dp))
+                Spacer(modifier = Modifier.height(26.dp))
+
+                uiState.activeUsersCount?.let { count ->
+                    GlassPill(
+                        text = if (count == 1) "1 Active User" else "$count Active Users",
+                        dotColor = g.safeGreen,
+                        modifier = Modifier.testTag("home_active_users_pill")
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                } ?: Spacer(modifier = Modifier.height(14.dp))
 
                 // Refined floating glass START TALKING orb
                 Box(

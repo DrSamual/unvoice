@@ -9,7 +9,13 @@ data class HealthResponse(
     val turnConfigured: Boolean = false,
     val matchingEnabled: Boolean = true,
     val maintenanceMode: Boolean = false,
+    val activeUsers: Int? = null,
     val timestamp: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class PresenceResponse(
+    val activeUsers: Int = 0
 )
 
 @JsonClass(generateAdapter = true)

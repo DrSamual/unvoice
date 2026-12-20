@@ -16,13 +16,15 @@ services:
       - key: DIRECT_URL
         sync: false
       - key: TURN_PROVIDER
-        value: cloudflare
+        value: static
       - key: TURN_API_KEY
+        sync: false
+      - key: TURN_USERNAME
         sync: false
       - key: TURN_API_SECRET
         sync: false
       - key: TURN_STATIC_URLS
-        sync: false
+        value: turn:global.relay.metered.ca:80,turn:global.relay.metered.ca:80?transport=tcp,turn:global.relay.metered.ca:443,turns:global.relay.metered.ca:443?transport=tcp
       - key: TURN_TTL
         value: "600"
       - key: ADMIN_AUTH_SECRET

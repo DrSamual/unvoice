@@ -47,7 +47,8 @@ data class UnvoiceUiState(
     val callDurationSeconds: Int = 0,
     val audioLevel: Float = 0f,
     val statusBanner: String? = null,
-    val isBusy: Boolean = false
+    val isBusy: Boolean = false,
+    val activeUsersCount: Int? = null
 )
 
 class UnvoiceViewModel(application: Application) : AndroidViewModel(application) {
@@ -142,6 +143,10 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         }
+
+        override fun onPresenceUpdated(activeUsers: Int) {
+            _uiState.update { it.copy(activeUsersCount = activeUsers) }
+        }
     })
 
     init {
@@ -222,6 +227,16 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             delay(1500L)
             _uiState.update { it.copy(isSplashComplete = true) }
+        }
+
+        viewModelScope.launch {
+            while (isActive) {
+                val count = repository.fetchActiveUsers(serviceEndpoint)
+                if (count != null) {
+                    _uiState.update { it.copy(activeUsersCount = count) }
+                }
+                delay(25_000L)
+            }
         }
     }
 

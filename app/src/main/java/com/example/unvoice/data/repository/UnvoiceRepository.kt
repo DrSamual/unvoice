@@ -51,6 +51,12 @@ class UnvoiceRepository(val tokenStore: SecureTokenStore) {
         }
     }
 
+    suspend fun fetchActiveUsers(baseUrl: String): Int? = withContext(Dispatchers.IO) {
+        val api = apiFor(baseUrl) ?: return@withContext null
+        runCatching { api.getPresence().activeUsers }.getOrNull()
+            ?: runCatching { api.getHealth().activeUsers }.getOrNull()
+    }
+
     suspend fun ensureSession(baseUrl: String): Result<SessionResponse> = withContext(Dispatchers.IO) {
         val api = apiFor(baseUrl)
             ?: return@withContext Result.failure(IllegalStateException("Configure your HTTPS backend URL in Settings first."))
