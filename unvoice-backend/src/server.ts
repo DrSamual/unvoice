@@ -11,6 +11,7 @@ import {
   generateDisplayAlias,
   generateSessionRef,
   generateSessionToken,
+  hashPassword,
   hashToken,
   signAdminToken,
   verifyAdminToken,
@@ -525,6 +526,25 @@ const io = new Server(server, {
 });
 attachSignaling(io);
 
+async function bootstrapAdminFromEnv(): Promise<void> {
+  const email = env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase();
+  const password = env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (!pool || !email || password.length < 8) return;
+  try {
+    const hash = hashPassword(password);
+    await pool.query(
+      `INSERT INTO admin_accounts (email, password_hash, role, active)
+       VALUES ($1, $2, 'super_admin', TRUE)
+       ON CONFLICT (email) DO NOTHING`,
+      [email, hash]
+    );
+    console.log("[unvoice-backend] bootstrap admin checked");
+  } catch (err) {
+    console.error("[unvoice-backend] bootstrap admin skipped:", (err as Error).message);
+  }
+}
+
 server.listen(env.PORT, () => {
   console.log(`[unvoice-backend] listening on port ${env.PORT} (${env.NODE_ENV})`);
+  void bootstrapAdminFromEnv();
 });

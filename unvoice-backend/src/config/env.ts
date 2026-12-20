@@ -11,6 +11,8 @@ const envSchema = z.object({
   TURN_USERNAME: z.string().optional().default(""),
   TURN_TTL: z.coerce.number().min(60).max(3600).default(600),
   ADMIN_AUTH_SECRET: z.string().optional().default(""),
+  BOOTSTRAP_ADMIN_EMAIL: z.string().optional().default(""),
+  BOOTSTRAP_ADMIN_PASSWORD: z.string().optional().default(""),
   ALLOWED_ORIGINS: z.string().optional().default("")
 });
 
