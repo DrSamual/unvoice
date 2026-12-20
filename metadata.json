@@ -1,0 +1,6 @@
+{
+  "name": "Unvoice",
+  "description": "Worldwide anonymous real-time voice chat with privacy-first WebRTC relay architecture, all-ages safety controls, and glassmorphism UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

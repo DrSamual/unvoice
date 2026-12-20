@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: unvoice-backend
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: unvoice-backend
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: TURN_PROVIDER
+        value: cloudflare
+      - key: TURN_API_KEY
+        sync: false
+      - key: TURN_API_SECRET
+        sync: false
+      - key: TURN_STATIC_URLS
+        sync: false
+      - key: TURN_TTL
+        value: "600"
+      - key: ADMIN_AUTH_SECRET
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        value: ""

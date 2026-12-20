@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Unvoice Admin</string>
+    <string name="admin_tagline">Moderation &amp; Infrastructure Console</string>
+</resources>
