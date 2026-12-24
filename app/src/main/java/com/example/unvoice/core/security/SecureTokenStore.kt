@@ -50,6 +50,7 @@ class SecureTokenStore(private val context: Context) {
         val PREF_MATCHING_MODE = stringPreferencesKey("matching_mode")
         val PREF_AUDIO_OUTPUT = stringPreferencesKey("audio_output")
         val PREF_RELAY_ONLY = booleanPreferencesKey("relay_only_ice")
+        val PREF_APP_LOCALE = stringPreferencesKey("app_locale")
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -156,8 +157,16 @@ class SecureTokenStore(private val context: Context) {
         context.unvoiceDataStore.edit { it[PREF_MATCHING_MODE] = mode.apiValue }
     }
 
+    val appLocaleFlow: Flow<String> = context.unvoiceDataStore.data.map { prefs ->
+        if (prefs[PREF_APP_LOCALE] == "bn") "bn" else "en"
+    }
+
     suspend fun setAudioOutput(mode: AppConfig.AudioOutputMode) {
         context.unvoiceDataStore.edit { it[PREF_AUDIO_OUTPUT] = mode.name }
+    }
+
+    suspend fun setAppLocale(locale: String) {
+        context.unvoiceDataStore.edit { it[PREF_APP_LOCALE] = if (locale == "bn") "bn" else "en" }
     }
 
     suspend fun clearAllLocalData() {

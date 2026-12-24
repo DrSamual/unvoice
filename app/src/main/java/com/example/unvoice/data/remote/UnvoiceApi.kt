@@ -1,9 +1,12 @@
 package com.example.unvoice.data.remote
 
+import com.example.unvoice.data.models.AppUpdateInfo
 import com.example.unvoice.data.models.BlockRequest
+import com.example.unvoice.data.models.CallFeedbackRequest
 import com.example.unvoice.data.models.CreateSessionRequest
 import com.example.unvoice.data.models.EndCallRequest
 import com.example.unvoice.data.models.HealthResponse
+import com.example.unvoice.data.models.NoticeResponse
 import com.example.unvoice.data.models.PreferencesPayload
 import com.example.unvoice.data.models.PresenceResponse
 import com.example.unvoice.data.models.RefreshSessionResponse
@@ -31,6 +34,15 @@ interface UnvoiceApi {
 
     @GET("api/v1/presence")
     suspend fun getPresence(): PresenceResponse
+
+    @GET("api/v1/notice")
+    suspend fun getNotice(): NoticeResponse
+
+    @GET("api/v1/app/update")
+    suspend fun getAppUpdate(): AppUpdateInfo
+
+    @POST("api/v1/call/feedback")
+    suspend fun sendCallFeedback(@Body request: CallFeedbackRequest): SimpleOkResponse
 
     @POST("api/v1/session/create")
     suspend fun createSession(@Body request: CreateSessionRequest): SessionResponse

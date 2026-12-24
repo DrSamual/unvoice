@@ -87,6 +87,30 @@ data class SimpleOkResponse(
     val message: String = ""
 )
 
+@JsonClass(generateAdapter = true)
+data class NoticeResponse(
+    val active: Boolean = false,
+    val message: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class CallFeedbackRequest(
+    val roomId: String,
+    val rating: Int
+)
+
+@JsonClass(generateAdapter = true)
+data class AppUpdateInfo(
+    val enabled: Boolean = true,
+    val latestVersionCode: Int = 1,
+    val latestVersionName: String = "1.0",
+    val minSupportedVersionCode: Int = 1,
+    val updateUrl: String = "https://t.me/unvoicechat",
+    val updateNotes: String = "",
+    val telegramChannelUrl: String = "https://t.me/unvoicechat",
+    val linkType: String = "telegram"
+)
+
 sealed interface ConnectionStatus {
     data object Unconfigured : ConnectionStatus
     data object Checking : ConnectionStatus

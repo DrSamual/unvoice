@@ -17,6 +17,7 @@ interface SignalingListener {
     fun onPartnerDisconnected(roomId: String)
     fun onServerError(message: String)
     fun onPresenceUpdated(activeUsers: Int) {}
+    fun onReactionReceived(roomId: String, emoji: String) {}
 }
 
 /**
@@ -118,6 +119,14 @@ class MatchingSocket(private val listener: SignalingListener) {
                 listener.onPresenceUpdated(count)
             }
         }
+        s.on("call:reaction") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val roomId = obj.optString("roomId")
+            val emoji = obj.optString("emoji")
+            if (roomId.isNotBlank() && emoji.isNotBlank()) {
+                listener.onReactionReceived(roomId, emoji)
+            }
+        }
 
         s.connect()
     }
@@ -161,6 +170,13 @@ class MatchingSocket(private val listener: SignalingListener) {
     fun leaveCall(roomId: String) {
         socket?.emit("call:leave", JSONObject().apply {
             put("roomId", roomId)
+        })
+    }
+
+    fun sendReaction(roomId: String, emoji: String) {
+        socket?.emit("call:reaction", JSONObject().apply {
+            put("roomId", roomId)
+            put("emoji", emoji)
         })
     }
 

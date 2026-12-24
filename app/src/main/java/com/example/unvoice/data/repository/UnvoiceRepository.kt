@@ -2,10 +2,13 @@ package com.example.unvoice.data.repository
 
 import com.example.unvoice.core.config.AppConfig
 import com.example.unvoice.core.security.SecureTokenStore
+import com.example.unvoice.data.models.AppUpdateInfo
 import com.example.unvoice.data.models.BlockRequest
+import com.example.unvoice.data.models.CallFeedbackRequest
 import com.example.unvoice.data.models.ConnectionStatus
 import com.example.unvoice.data.models.CreateSessionRequest
 import com.example.unvoice.data.models.EndCallRequest
+import com.example.unvoice.data.models.NoticeResponse
 import com.example.unvoice.data.models.PreferencesPayload
 import com.example.unvoice.data.models.ReportRequest
 import com.example.unvoice.data.models.SessionResponse
@@ -55,6 +58,22 @@ class UnvoiceRepository(val tokenStore: SecureTokenStore) {
         val api = apiFor(baseUrl) ?: return@withContext null
         runCatching { api.getPresence().activeUsers }.getOrNull()
             ?: runCatching { api.getHealth().activeUsers }.getOrNull()
+    }
+
+    suspend fun fetchNotice(baseUrl: String): NoticeResponse? = withContext(Dispatchers.IO) {
+        val api = apiFor(baseUrl) ?: return@withContext null
+        runCatching { api.getNotice() }.getOrNull()
+    }
+
+    suspend fun fetchAppUpdate(baseUrl: String): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
+        val api = apiFor(baseUrl)
+            ?: return@withContext Result.failure(IllegalStateException("Update service unavailable."))
+        runCatching { api.getAppUpdate() }
+    }
+
+    suspend fun sendCallFeedback(baseUrl: String, roomId: String, rating: Int) = withContext(Dispatchers.IO) {
+        val api = apiFor(baseUrl) ?: return@withContext
+        runCatching { api.sendCallFeedback(CallFeedbackRequest(roomId = roomId, rating = rating)) }
     }
 
     suspend fun ensureSession(baseUrl: String): Result<SessionResponse> = withContext(Dispatchers.IO) {
@@ -144,9 +163,17 @@ class UnvoiceRepository(val tokenStore: SecureTokenStore) {
     ): Result<String> = withContext(Dispatchers.IO) {
         val api = apiFor(baseUrl)
             ?: return@withContext Result.failure(IllegalStateException("Backend not connected. Connect server in Settings."))
-        runCatching {
+        return@withContext try {
             val res = api.submitReport(ReportRequest(roomId, category, details))
-            res.message.ifBlank { "Report submitted for safety review." }
+            Result.success(res.message.ifBlank { "Report submitted for safety review." })
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 409) {
+                Result.failure(IllegalStateException("You already reported this user. Each person can only report once."))
+            } else {
+                Result.failure(e)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

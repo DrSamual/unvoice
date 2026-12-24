@@ -1,6 +1,6 @@
 package com.example.unvoice.ui.screens
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,12 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.ui.theme.LocalGlassPalette
+import com.example.unvoice.core.config.UnvoiceCopy
 import com.example.unvoice.data.models.MatchingState
 import com.example.unvoice.ui.UnvoiceUiState
 import com.example.unvoice.ui.components.AuroraGlassBackground
@@ -48,6 +50,7 @@ fun SearchingScreen(
     onRetry: () -> Unit
 ) {
     val g = LocalGlassPalette.current
+    val c = UnvoiceCopy.forLocale(uiState.appLocale)
     val state = uiState.matchingState
     val isSearching = state is MatchingState.Searching
 
@@ -83,15 +86,27 @@ fun SearchingScreen(
                             isActive = isSearching,
                             modifier = Modifier.fillMaxSize()
                         )
-                        Image(
-                            painter = painterResource(id = R.drawable.img_partner_orb),
-                            contentDescription = "Searching radar orb",
-                            contentScale = ContentScale.Crop,
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(96.dp)
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = CircleShape,
+                                    ambientColor = g.accentBlue.copy(alpha = 0.25f),
+                                    spotColor = g.accentViolet.copy(alpha = 0.28f)
+                                )
                                 .clip(CircleShape)
-                                .border(1.5.dp, g.borderBottom, CircleShape)
-                        )
+                                .background(Brush.linearGradient(listOf(g.accentBlue, g.accentViolet)))
+                                .border(2.5.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = "Searching for voice partner",
+                                tint = Color.White,
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -99,7 +114,7 @@ fun SearchingScreen(
                     when (state) {
                         is MatchingState.Searching -> {
                             Text(
-                                text = "Searching for someone…",
+                                text = c.searchingTitle,
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = g.textPrimary,
                                 textAlign = TextAlign.Center
@@ -169,7 +184,7 @@ fun SearchingScreen(
                         )
                     }
                     GlassSecondaryButton(
-                        text = "Cancel",
+                        text = c.cancel,
                         icon = Icons.Rounded.Close,
                         onClick = onCancel,
                         modifier = Modifier.fillMaxWidth(),

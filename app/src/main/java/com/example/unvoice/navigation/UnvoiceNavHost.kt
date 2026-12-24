@@ -25,8 +25,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.theme.LocalGlassPalette
+import com.example.unvoice.core.config.UnvoiceCopy
+import com.example.unvoice.core.util.UpdateLinkHelper
 import com.example.unvoice.data.models.MatchingState
 import com.example.unvoice.ui.UnvoiceViewModel
+import com.example.unvoice.ui.components.UpdateDialog
 import com.example.unvoice.ui.screens.HomeScreen
 import com.example.unvoice.ui.screens.PreferencesScreen
 import com.example.unvoice.ui.screens.SafetyCenterScreen
@@ -139,7 +142,15 @@ fun UnvoiceNavHost(viewModel: UnvoiceViewModel) {
                     onStartTalking = { launchMatchingFlow() },
                     onOpenPreferences = { navController.navigate(Routes.PREFERENCES) },
                     onOpenSafety = { navController.navigate(Routes.SAFETY_CENTER) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onOpenTelegram = {
+                        val opened = UpdateLinkHelper.openExternalLink(context, uiState.telegramChannelUrl)
+                        if (!opened) {
+                            viewModel.showMessage(UnvoiceCopy.forLocale(uiState.appLocale).linkOpenError)
+                        }
+                    },
+                    onVibeCheck = { viewModel.submitVibeCheck(it) },
+                    onDismissVibeCheck = { viewModel.dismissVibeCheck() }
                 )
             }
             composable(Routes.PREFERENCES) {
@@ -187,7 +198,9 @@ fun UnvoiceNavHost(viewModel: UnvoiceViewModel) {
                             navController.popBackStack(Routes.HOME, inclusive = false)
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
-                    }
+                    },
+                    onSendReaction = { viewModel.sendReaction(it) },
+                    onShufflePrompt = { viewModel.shuffleSparkPrompt() }
                 )
             }
             composable(Routes.SAFETY_CENTER) {
@@ -206,6 +219,14 @@ fun UnvoiceNavHost(viewModel: UnvoiceViewModel) {
                     onOpenPreferences = { navController.navigate(Routes.PREFERENCES) },
                     onThemeChange = { viewModel.setThemeMode(it) },
                     onAudioOutputChange = { viewModel.setAudioOutput(it) },
+                    onLocaleChange = { viewModel.setAppLocale(it) },
+                    onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+                    onOpenTelegram = {
+                        val opened = UpdateLinkHelper.openExternalLink(context, uiState.telegramChannelUrl)
+                        if (!opened) {
+                            viewModel.showMessage(UnvoiceCopy.forLocale(uiState.appLocale).linkOpenError)
+                        }
+                    },
                     onDeleteLocalData = {
                         viewModel.deleteAllLocalData()
                         navController.navigate(Routes.WELCOME) {
@@ -214,6 +235,28 @@ fun UnvoiceNavHost(viewModel: UnvoiceViewModel) {
                     }
                 )
             }
+        }
+
+        val pendingUpdate = uiState.availableUpdate
+        if (uiState.showUpdateDialog && pendingUpdate != null) {
+            UpdateDialog(
+                update = pendingUpdate,
+                isForce = uiState.isForceUpdate,
+                appLocale = uiState.appLocale,
+                onUpdateClick = { url ->
+                    val opened = UpdateLinkHelper.openExternalLink(context, url)
+                    if (!opened) {
+                        viewModel.showMessage(UnvoiceCopy.forLocale(uiState.appLocale).linkOpenError)
+                    }
+                },
+                onOpenChannelClick = { url ->
+                    val opened = UpdateLinkHelper.openExternalLink(context, url)
+                    if (!opened) {
+                        viewModel.showMessage(UnvoiceCopy.forLocale(uiState.appLocale).linkOpenError)
+                    }
+                },
+                onDismiss = { viewModel.dismissUpdateDialog() }
+            )
         }
 
         val g = LocalGlassPalette.current

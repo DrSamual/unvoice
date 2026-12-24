@@ -135,6 +135,18 @@ export function attachSignaling(io: Server): void {
     socket.on("webrtc:answer", (d) => relayEvent("webrtc:answer", d));
     socket.on("webrtc:ice", (d) => relayEvent("webrtc:ice", d));
 
+    // Transient Echo Reactions (never persisted to database)
+    const allowedReactions = new Set(["👍", "😂", "❤️", "👋"]);
+    socket.on("call:reaction", (data: { roomId?: string; emoji?: string }) => {
+      const roomId = typeof data?.roomId === "string" ? data.roomId : "";
+      const emoji = typeof data?.emoji === "string" ? data.emoji : "";
+      if (!allowedReactions.has(emoji)) return;
+      const room = matchEngine.getRoom(roomId);
+      if (!room) return;
+      if (room.a.sessionId !== session.id && room.b.sessionId !== session.id) return;
+      socket.to(roomId).emit("call:reaction", { roomId, emoji });
+    });
+
     const handleLeave = async (roomId?: string, reason = "partner_left") => {
       const active = roomId ? matchEngine.getRoom(roomId) : matchEngine.getRoomForSession(session.id);
       if (!active) return;
@@ -161,4 +173,14 @@ export function attachSignaling(io: Server): void {
       emitPresence();
     });
   });
+}
+
+export function kickSessionSocket(io: Server, sessionId: string, message = "Your session has been suspended."): void {
+  matchEngine.remove(sessionId);
+  for (const [, sock] of io.sockets.sockets) {
+    if (sock.data.session?.id === sessionId) {
+      sock.emit("unvoice:error", { message });
+      sock.disconnect(true);
+    }
+  }
 }

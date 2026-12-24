@@ -8,9 +8,12 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.ui.theme.ThemeMode
 import com.example.unvoice.core.config.AppConfig
+import com.example.unvoice.core.config.UnvoiceCopy
 import com.example.unvoice.core.security.SecureTokenStore
+import com.example.unvoice.data.models.AppUpdateInfo
 import com.example.unvoice.data.models.CallState
 import com.example.unvoice.data.models.MatchingState
 import com.example.unvoice.data.repository.UnvoiceRepository
@@ -48,7 +51,18 @@ data class UnvoiceUiState(
     val audioLevel: Float = 0f,
     val statusBanner: String? = null,
     val isBusy: Boolean = false,
-    val activeUsersCount: Int? = null
+    val activeUsersCount: Int? = null,
+    val appLocale: String = "en",
+    val noticeMessage: String? = null,
+    val reactionEmoji: String? = null,
+    val reactionSeq: Int = 0,
+    val pendingFeedbackRoomId: String? = null,
+    val sparkPromptIndex: Int = 0,
+    val availableUpdate: AppUpdateInfo? = null,
+    val isForceUpdate: Boolean = false,
+    val showUpdateDialog: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val telegramChannelUrl: String = AppConfig.TELEGRAM_CHANNEL_URL
 )
 
 class UnvoiceViewModel(application: Application) : AndroidViewModel(application) {
@@ -66,6 +80,8 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
 
     private var timerJob: Job? = null
     private var searchTimerJob: Job? = null
+    private var connectTimeoutJob: Job? = null
+    private var lastIsInitiator: Boolean = false
     private var pendingJoinOnConnect = false
     private lateinit var webRtcEngine: WebRtcCallEngine
 
@@ -97,6 +113,7 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
         override fun onMatched(roomId: String, partnerAlias: String, isInitiator: Boolean) {
             stopSearchTimer()
             vibrateLight()
+            playMatchChime()
             _uiState.update {
                 it.copy(
                     matchingState = MatchingState.Matched(roomId, partnerAlias, isInitiator),
@@ -104,7 +121,8 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
                     partnerAlias = partnerAlias,
                     callState = CallState.Connecting,
                     isMuted = false,
-                    callDurationSeconds = 0
+                    callDurationSeconds = 0,
+                    sparkPromptIndex = (it.sparkPromptIndex + 1) % 8
                 )
             }
             beginWebRtcCall(roomId, partnerAlias, isInitiator)
@@ -147,6 +165,12 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
         override fun onPresenceUpdated(activeUsers: Int) {
             _uiState.update { it.copy(activeUsersCount = activeUsers) }
         }
+
+        override fun onReactionReceived(roomId: String, emoji: String) {
+            if (_uiState.value.activeRoomId == roomId) {
+                _uiState.update { it.copy(reactionEmoji = emoji, reactionSeq = it.reactionSeq + 1) }
+            }
+        }
     })
 
     init {
@@ -168,6 +192,7 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(callState = newState) }
                 when (newState) {
                     CallState.Connected -> {
+                        stopConnectTimeout()
                         startCallTimer()
                         vibrateLight()
                         VoiceCallService.update(
@@ -180,6 +205,7 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
                     CallState.CallEnded,
                     CallState.PartnerDisconnected,
                     is CallState.ConnectionFailed -> {
+                        stopConnectTimeout()
                         stopCallTimer()
                         VoiceCallService.stop(appContext)
                     }
@@ -230,14 +256,27 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
+            tokenStore.appLocaleFlow.collect { loc ->
+                _uiState.update { it.copy(appLocale = loc) }
+            }
+        }
+
+        viewModelScope.launch {
             while (isActive) {
                 val count = repository.fetchActiveUsers(serviceEndpoint)
                 if (count != null) {
                     _uiState.update { it.copy(activeUsersCount = count) }
                 }
+                val notice = repository.fetchNotice(serviceEndpoint)
+                _uiState.update {
+                    it.copy(noticeMessage = notice?.takeIf { n -> n.active && n.message.isNotBlank() }?.message)
+                }
                 delay(25_000L)
             }
         }
+
+        // Silent startup check for remote Drive/Telegram updates
+        checkForUpdates(manual = false)
     }
 
     fun acceptSafetyPledge() {
@@ -254,6 +293,76 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { tokenStore.setThemeMode(mode) }
+    }
+
+    fun setAppLocale(locale: String) {
+        viewModelScope.launch { tokenStore.setAppLocale(locale) }
+    }
+
+    fun shuffleSparkPrompt() {
+        _uiState.update { it.copy(sparkPromptIndex = (it.sparkPromptIndex + 1) % 8) }
+    }
+
+    fun sendReaction(emoji: String) {
+        val roomId = _uiState.value.activeRoomId ?: return
+        matchingSocket.sendReaction(roomId, emoji)
+        _uiState.update { it.copy(reactionEmoji = emoji, reactionSeq = it.reactionSeq + 1) }
+    }
+
+    fun submitVibeCheck(rating: Int) {
+        val roomId = _uiState.value.pendingFeedbackRoomId ?: return
+        _uiState.update { it.copy(pendingFeedbackRoomId = null, statusBanner = "Thanks for your Vibe Check!") }
+        viewModelScope.launch {
+            repository.sendCallFeedback(serviceEndpoint, roomId, rating)
+        }
+    }
+
+    fun dismissVibeCheck() {
+        _uiState.update { it.copy(pendingFeedbackRoomId = null) }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_uiState.value.isCheckingUpdate) return
+        viewModelScope.launch {
+            if (manual) {
+                _uiState.update { it.copy(isCheckingUpdate = true) }
+            }
+            val result = repository.fetchAppUpdate(serviceEndpoint)
+            val copy = UnvoiceCopy.forLocale(_uiState.value.appLocale)
+            result.onSuccess { info ->
+                val channel = info.telegramChannelUrl.trim().ifBlank { AppConfig.TELEGRAM_CHANNEL_URL }
+                val currentCode = BuildConfig.VERSION_CODE
+                val hasUpdate = info.enabled && info.latestVersionCode > currentCode && info.updateUrl.isNotBlank()
+                val isForce = hasUpdate && info.minSupportedVersionCode > currentCode
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        telegramChannelUrl = channel,
+                        availableUpdate = if (hasUpdate) info else null,
+                        isForceUpdate = isForce,
+                        showUpdateDialog = hasUpdate,
+                        statusBanner = if (manual && !hasUpdate) copy.upToDateMessage else it.statusBanner
+                    )
+                }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        statusBanner = if (manual) copy.updateCheckFailed else it.statusBanner
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (!_uiState.value.isForceUpdate) {
+            _uiState.update { it.copy(showUpdateDialog = false) }
+        }
+    }
+
+    fun showMessage(message: String) {
+        _uiState.update { it.copy(statusBanner = message) }
     }
 
     fun savePreferences(language: String, interests: Set<String>, mode: AppConfig.MatchingMode) {
@@ -341,11 +450,14 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun beginWebRtcCall(roomId: String, partnerAlias: String, isInitiator: Boolean) {
+        lastIsInitiator = isInitiator
+        startConnectTimeout()
         viewModelScope.launch {
             val turnRes = repository.fetchTurnCredentials(serviceEndpoint)
             if (turnRes.isFailure) {
+                stopConnectTimeout()
                 _uiState.update {
-                    it.copy(callState = CallState.ConnectionFailed("Could not establish a private voice channel."))
+                    it.copy(callState = CallState.ConnectionFailed("Could not connect right now. Tap Retry."))
                 }
                 return@launch
             }
@@ -371,11 +483,21 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun retryIce() {
-        webRtcEngine.attemptIceRestart()
+        val roomId = _uiState.value.activeRoomId
+        if (webRtcEngine.hasActivePeerConnection()) {
+            startConnectTimeout()
+            webRtcEngine.attemptIceRestart()
+        } else if (!roomId.isNullOrBlank()) {
+            beginWebRtcCall(roomId, _uiState.value.partnerAlias, lastIsInitiator)
+        } else {
+            nextPartner()
+        }
     }
 
     fun endCurrentCall(reason: String = "user_ended") {
         val roomId = _uiState.value.activeRoomId
+        val shouldAskVibe = !roomId.isNullOrBlank() && _uiState.value.callDurationSeconds >= 5 && reason != "user_blocked" && reason != "session_deleted"
+        stopConnectTimeout()
         stopCallTimer()
         webRtcEngine.releaseCall()
         audioManager.release()
@@ -390,7 +512,8 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
                 callState = CallState.CallEnded,
                 matchingState = MatchingState.Idle,
                 isMuted = false,
-                activeRoomId = null
+                activeRoomId = null,
+                pendingFeedbackRoomId = if (shouldAskVibe) roomId else it.pendingFeedbackRoomId
             )
         }
     }
@@ -404,7 +527,7 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
         val roomId = _uiState.value.activeRoomId
         viewModelScope.launch {
             val res = repository.submitReport(serviceEndpoint, roomId, category, details)
-            val msg = res.getOrElse { "Could not send report right now. Please try again." }
+            val msg = res.getOrElse { it.message ?: "Could not send report right now. Please try again." }
             _uiState.update { it.copy(statusBanner = msg) }
             onComplete(msg)
         }
@@ -453,6 +576,24 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
         timerJob = null
     }
 
+    private fun startConnectTimeout() {
+        connectTimeoutJob?.cancel()
+        connectTimeoutJob = viewModelScope.launch {
+            delay(20_000L)
+            val state = _uiState.value.callState
+            if (state == CallState.Connecting || state == CallState.Reconnecting) {
+                _uiState.update {
+                    it.copy(callState = CallState.ConnectionFailed("Connection took too long. Tap Retry or Next Partner."))
+                }
+            }
+        }
+    }
+
+    private fun stopConnectTimeout() {
+        connectTimeoutJob?.cancel()
+        connectTimeoutJob = null
+    }
+
     private fun startSearchTimer() {
         searchTimerJob?.cancel()
         searchTimerJob = viewModelScope.launch {
@@ -481,6 +622,17 @@ class UnvoiceViewModel(application: Application) : AndroidViewModel(application)
     private fun stopSearchTimer() {
         searchTimerJob?.cancel()
         searchTimerJob = null
+    }
+
+    private fun playMatchChime() {
+        runCatching {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 55)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 180)
+            viewModelScope.launch {
+                delay(260L)
+                runCatching { tg.release() }
+            }
+        }
     }
 
     private fun vibrateLight() {

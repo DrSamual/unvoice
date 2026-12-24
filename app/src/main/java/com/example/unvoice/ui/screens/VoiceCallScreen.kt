@@ -1,6 +1,16 @@
 package com.example.unvoice.ui.screens
 
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,17 +35,21 @@ import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,17 +57,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.R
 import com.example.ui.theme.LocalGlassPalette
 import com.example.unvoice.core.config.AppConfig
+import com.example.unvoice.core.config.UnvoiceCopy
 import com.example.unvoice.data.models.CallState
 import com.example.unvoice.ui.UnvoiceUiState
 import com.example.unvoice.ui.components.AuroraGlassBackground
@@ -63,6 +80,7 @@ import com.example.unvoice.ui.components.GlassPill
 import com.example.unvoice.ui.components.GlassPrimaryButton
 import com.example.unvoice.ui.components.GlassSecondaryButton
 import com.example.unvoice.ui.components.LiveAudioWaveform
+import kotlinx.coroutines.delay
 
 @Composable
 fun VoiceCallScreen(
@@ -73,11 +91,25 @@ fun VoiceCallScreen(
     onEndCall: () -> Unit,
     onRetryConnection: () -> Unit,
     onReport: (category: String, details: String) -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onSendReaction: (String) -> Unit = {},
+    onShufflePrompt: () -> Unit = {}
 ) {
     val g = LocalGlassPalette.current
+    val s = UnvoiceCopy.forLocale(uiState.appLocale)
+    val prompts = UnvoiceCopy.sparkPrompts(uiState.appLocale == "bn")
+    val currentPrompt = prompts[uiState.sparkPromptIndex % prompts.size]
     var showReportDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
+    var visibleReaction by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(uiState.reactionSeq) {
+        if (uiState.reactionSeq > 0 && !uiState.reactionEmoji.isNullOrBlank()) {
+            visibleReaction = uiState.reactionEmoji
+            delay(1800L)
+            visibleReaction = null
+        }
+    }
 
     val stateColor = when (uiState.callState) {
         CallState.Connected -> g.safeGreen
@@ -86,6 +118,11 @@ fun VoiceCallScreen(
         CallState.PartnerDisconnected, CallState.CallEnded -> g.textMuted
         is CallState.ConnectionFailed -> g.alertCoral
         CallState.Idle -> g.textMuted
+    }
+    val signalLabel = when (uiState.callState) {
+        CallState.Connected -> s.signalClear
+        CallState.Reconnecting, CallState.Connecting -> s.signalWeak
+        else -> s.signalPoor
     }
 
     val audioIcon = when (uiState.audioOutput) {
@@ -116,37 +153,99 @@ fun VoiceCallScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassPill(
-                        text = uiState.callState.label,
-                        dotColor = stateColor
+                        text = if (uiState.callState == CallState.Connected) signalLabel else uiState.callState.label,
+                        dotColor = stateColor,
+                        modifier = Modifier.testTag("call_signal_pulse_pill")
                     )
                     GlassPill(
-                        text = if (uiState.isMuted) "Mic Muted" else "Mic Active",
+                        text = if (uiState.isMuted) s.muted else "Mic Live",
                         dotColor = if (uiState.isMuted) g.warnAmber else g.alertCoral
                     )
                 }
 
-                // Partner glass centerpiece
+                // Clean human monogram avatar with live voice pulse rings (no AI-style dark orb)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val pulseTransition = rememberInfiniteTransition(label = "call_avatar_pulse")
+                    val ringScale by pulseTransition.animateFloat(
+                        initialValue = 1f,
+                        targetValue = if (uiState.callState == CallState.Connected) 1.07f else 1.12f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "ring_scale"
+                    )
+                    val initial = uiState.partnerAlias.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
+                    val isLive = uiState.callState == CallState.Connected
+                    val ringTint = if (isLive) g.safeGreen else g.accentBlue
+
                     Box(
-                        modifier = Modifier
-                            .size(164.dp)
-                            .shadow(
-                                elevation = 30.dp,
-                                shape = CircleShape,
-                                ambientColor = g.accentCyan.copy(alpha = 0.45f),
-                                spotColor = g.accentViolet.copy(alpha = 0.55f)
-                            )
-                            .clip(CircleShape)
-                            .border(2.dp, g.borderTop, CircleShape)
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(176.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_partner_orb),
-                            contentDescription = "Anonymous partner avatar",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                        Box(
+                            modifier = Modifier
+                                .size(164.dp)
+                                .scale(ringScale + (if (isLive) uiState.audioLevel * 0.09f else 0f))
+                                .clip(CircleShape)
+                                .background(ringTint.copy(alpha = 0.09f))
+                                .border(1.dp, ringTint.copy(alpha = 0.25f), CircleShape)
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(138.dp)
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = CircleShape,
+                                    ambientColor = ringTint.copy(alpha = 0.22f),
+                                    spotColor = g.accentViolet.copy(alpha = 0.25f)
+                                )
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(g.accentBlue, g.accentViolet)
+                                    )
+                                )
+                                .border(3.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = initial,
+                                fontSize = 54.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 22.dp, bottom = 22.dp)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(2.dp, ringTint.copy(alpha = 0.4f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = "Anonymous voice partner",
+                                tint = ringTint,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = visibleReaction != null,
+                            enter = fadeIn() + scaleIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 6.dp)
+                        ) {
+                            Text(
+                                text = visibleReaction.orEmpty(),
+                                fontSize = 36.sp
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(22.dp))
@@ -192,6 +291,41 @@ fun VoiceCallScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Spark Prompt icebreaker card (1-tap shuffle)
+                    GlassCard(
+                        onClick = onShufflePrompt,
+                        contentPadding = 12.dp,
+                        modifier = Modifier.fillMaxWidth().testTag("call_spark_prompt_card")
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = g.accentViolet, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(s.sparkPromptLabel, style = MaterialTheme.typography.labelSmall, color = g.accentViolet)
+                                Text(currentPrompt, style = MaterialTheme.typography.bodyMedium, color = g.textPrimary)
+                            }
+                            Text(s.nextPrompt, style = MaterialTheme.typography.labelSmall, color = g.accentBlue)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Echo Reactions bar (transient — never saved!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        listOf("👍", "😂", "❤️", "👋").forEach { emoji ->
+                            GlassPill(
+                                text = emoji,
+                                onClick = { onSendReaction(emoji) },
+                                modifier = Modifier.testTag("reaction_$emoji")
+                            )
+                        }
                     }
 
                     if (uiState.callState is CallState.ConnectionFailed) {
@@ -277,7 +411,7 @@ fun VoiceCallScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     GlassPrimaryButton(
-                        text = "NEXT PARTNER",
+                        text = s.nextVoice,
                         icon = Icons.Rounded.SkipNext,
                         onClick = onNext,
                         modifier = Modifier.fillMaxWidth(),
@@ -291,7 +425,7 @@ fun VoiceCallScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GlassSecondaryButton(
-                            text = "Report",
+                            text = s.report,
                             icon = Icons.Rounded.Flag,
                             contentColor = g.warnAmber,
                             onClick = { showReportDialog = true },
@@ -299,7 +433,7 @@ fun VoiceCallScreen(
                             testTag = "call_report_button"
                         )
                         GlassSecondaryButton(
-                            text = "Block",
+                            text = s.block,
                             icon = Icons.Rounded.Block,
                             contentColor = g.alertCoral,
                             onClick = { showBlockDialog = true },

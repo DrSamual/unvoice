@@ -98,7 +98,46 @@ data class SystemSettingsDto(
     val maintenanceMode: Boolean = false,
     val skipCooldownSeconds: Int = 5,
     val maxReportsPerHour: Int = 10,
-    val turnTtlSeconds: Int = 600
+    val turnTtlSeconds: Int = 600,
+    val autoBanUniqueReports: Int = 4,
+    val autoBanHours: Int = 24,
+    val broadcastMessage: String = "",
+    val broadcastActive: Boolean = false,
+    val updateEnabled: Boolean = true,
+    val latestVersionCode: Int = 1,
+    val latestVersionName: String = "1.0",
+    val minSupportedVersionCode: Int = 1,
+    val updateUrl: String = "https://t.me/unvoicechat",
+    val updateNotes: String = "",
+    val telegramChannelUrl: String = "https://t.me/unvoicechat"
+)
+
+@JsonClass(generateAdapter = true)
+data class TrendDayDto(
+    val label: String,
+    val calls: Int = 0,
+    val sessions: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+data class AdminAnalyticsResponse(
+    val days: List<TrendDayDto> = emptyList(),
+    val likes: Int = 0,
+    val dislikes: Int = 0,
+    val urgentPending: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+data class ChangePasswordRequest(
+    val currentPassword: String,
+    val newPassword: String
+)
+
+@JsonClass(generateAdapter = true)
+data class AddModeratorRequest(
+    val email: String,
+    val password: String,
+    val role: String = "moderator"
 )
 
 @JsonClass(generateAdapter = true)
@@ -150,6 +189,18 @@ interface UnvoiceAdminApi {
 
     @GET("api/v1/admin/audit-logs")
     suspend fun getAuditLogs(): List<AuditLogItem>
+
+    @GET("api/v1/admin/analytics")
+    suspend fun getAnalytics(): AdminAnalyticsResponse
+
+    @POST("api/v1/admin/team/change-password")
+    suspend fun changePassword(@Body req: ChangePasswordRequest): AdminOkResponse
+
+    @POST("api/v1/admin/team/moderators")
+    suspend fun addModerator(@Body req: AddModeratorRequest): AdminOkResponse
+
+    @POST("api/v1/admin/cleanup")
+    suspend fun runCleanup(): AdminOkResponse
 }
 
 class AdminTokenVault(context: Context) {

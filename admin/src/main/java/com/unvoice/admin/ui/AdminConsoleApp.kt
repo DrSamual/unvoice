@@ -32,10 +32,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
@@ -157,8 +158,8 @@ private fun AdminLoginScreen(
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
-                            Text("Unvoice Admin", style = MaterialTheme.typography.headlineMedium, color = AdminText)
-                            Text("Simple Control Panel", style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
+                            Text("Unvoice Console", style = MaterialTheme.typography.headlineMedium, color = AdminText)
+                            Text("Pulse • Beacon • Vault", style = MaterialTheme.typography.bodyMedium, color = AdminMuted)
                         }
                     }
 
@@ -255,9 +256,9 @@ private fun AdminAuthenticatedShell(
     var selectedTab by remember { mutableIntStateOf(0) }
     val pendingCount = state.metrics?.pendingReports ?: 0
     val tabs = listOf(
-        "Home" to Icons.Rounded.Home,
-        "Reports" to Icons.Rounded.Flag,
-        "Users" to Icons.Rounded.People
+        "Pulse" to Icons.Rounded.Insights,
+        "Beacon" to Icons.Rounded.Flag,
+        "Vault" to Icons.Rounded.Shield
     )
 
     BackHandler(enabled = selectedTab != 0) {
@@ -324,9 +325,9 @@ private fun AdminAuthenticatedShell(
                 }
 
                 when (selectedTab) {
-                    0 -> HomeTab(state, vm, onOpenReports = { selectedTab = 1 })
-                    1 -> ReportsTab(state, vm)
-                    2 -> UsersAndSettingsTab(state, vm)
+                    0 -> PulseTab(state, vm, onOpenBeacon = { selectedTab = 1 })
+                    1 -> BeaconTab(state, vm)
+                    2 -> VaultTab(state, vm)
                 }
             }
         }
@@ -334,10 +335,10 @@ private fun AdminAuthenticatedShell(
 }
 
 @Composable
-private fun HomeTab(
+private fun PulseTab(
     state: AdminUiState,
     vm: AdminViewModel,
-    onOpenReports: () -> Unit
+    onOpenBeacon: () -> Unit
 ) {
     val m = state.metrics
     var showPauseConfirm by remember { mutableStateOf(false) }
@@ -349,7 +350,6 @@ private fun HomeTab(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Big clear service status card
         val isLive = m != null && m.matchingEnabled && !m.maintenanceMode && m.databaseStatus == "connected"
         val statusColor = when {
             m == null -> AdminMuted
@@ -359,11 +359,11 @@ private fun HomeTab(
         }
         val statusTitle = when {
             m == null -> "Connecting..."
-            m.maintenanceMode -> "Maintenance Mode"
-            !m.matchingEnabled -> "Calls Paused"
+            m.maintenanceMode -> "Quiet Mode Active"
+            !m.matchingEnabled -> "MatchFlow Paused"
             m.databaseStatus != "connected" -> "Database Issue"
             !m.turnConfigured -> "Voice Relay Setup Needed"
-            else -> "Service is Live"
+            else -> "Pulse is Live"
         }
 
         AdminGlassCard(strong = true) {
@@ -403,38 +403,38 @@ private fun HomeTab(
             }
         }
 
-        // 2x2 simple live numbers
         if (m != null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricTile("Online", m.activeSessions.toString(), AdminEmerald, Modifier.weight(1f))
+                MetricTile("Voices Live", m.activeSessions.toString(), AdminEmerald, Modifier.weight(1f))
                 MetricTile("Active Calls", m.activeCalls.toString(), AdminIndigo, Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricTile("Waiting", m.waitingQueue.toString(), AdminCyan, Modifier.weight(1f))
                 MetricTile(
-                    label = "Pending Reports",
+                    label = "Pending Beacon",
                     value = m.pendingReports.toString(),
                     color = if (m.pendingReports > 0) AdminRose else AdminMuted,
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenReports
+                    onClick = onOpenBeacon
                 )
             }
         }
 
-        // Quick On/Off Controls right on Home
+        TrendWaveCard(analytics = state.analytics)
+
         AdminGlassCard(strong = true) {
-            Text("Quick Controls", style = MaterialTheme.typography.titleLarge, color = AdminText)
+            Text("Live Controls", style = MaterialTheme.typography.titleLarge, color = AdminText)
             Spacer(modifier = Modifier.height(8.dp))
             ToggleRow(
-                title = "Voice Matching",
-                subtitle = if (state.settings.matchingEnabled) "Users can connect now" else "New calls are paused",
+                title = "MatchFlow",
+                subtitle = if (state.settings.matchingEnabled) "Voices can connect now" else "New calls are paused",
                 checked = state.settings.matchingEnabled,
                 onCheckedChange = { vm.updateSettings(state.settings.copy(matchingEnabled = it)) }
             )
             Spacer(modifier = Modifier.height(6.dp))
             ToggleRow(
-                title = "Maintenance Mode",
-                subtitle = "Temporarily pause app for updates",
+                title = "Quiet Mode",
+                subtitle = "Temporarily pause WhisperLine for updates",
                 checked = state.settings.maintenanceMode,
                 onCheckedChange = { vm.updateSettings(state.settings.copy(maintenanceMode = it)) }
             )
@@ -447,7 +447,7 @@ private fun HomeTab(
             ) {
                 Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Pause Everything Now", fontWeight = FontWeight.SemiBold)
+                Text("Pause All", fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -456,13 +456,13 @@ private fun HomeTab(
     if (showPauseConfirm) {
         AlertDialog(
             onDismissRequest = { showPauseConfirm = false },
-            title = { Text("Pause everything?") },
-            text = { Text("New voice calls will stop immediately until you turn them back on.") },
+            title = { Text("Pause All voice matching?") },
+            text = { Text("New WhisperLine calls will stop immediately until you turn MatchFlow back on.") },
             confirmButton = {
                 TextButton(onClick = {
                     showPauseConfirm = false
                     vm.triggerEmergencyShutdown()
-                }) { Text("Pause Now", color = AdminRose) }
+                }) { Text("Pause All", color = AdminRose) }
             },
             dismissButton = {
                 TextButton(onClick = { showPauseConfirm = false }) { Text("Cancel") }
@@ -506,8 +506,31 @@ private fun MetricTile(
 }
 
 @Composable
-private fun ReportsTab(state: AdminUiState, vm: AdminViewModel) {
+private fun BeaconTab(state: AdminUiState, vm: AdminViewModel) {
+    val urgentCount = state.analytics?.urgentPending ?: 0
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (urgentCount > 0) {
+            AdminGlassCard(strong = true, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = "Urgent Beacon Alert",
+                        tint = AdminRose,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Priority Beacon", style = MaterialTheme.typography.titleMedium, color = AdminRose)
+                        Text(
+                            "$urgentCount urgent safety report(s) need immediate review.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AdminText
+                        )
+                    }
+                }
+            }
+        }
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(bottom = 10.dp)
@@ -605,9 +628,8 @@ private fun ReportsTab(state: AdminUiState, vm: AdminViewModel) {
 }
 
 @Composable
-private fun UsersAndSettingsTab(state: AdminUiState, vm: AdminViewModel) {
+private fun VaultTab(state: AdminUiState, vm: AdminViewModel) {
     var query by remember { mutableStateOf(state.sessionQuery) }
-    var showServerSettings by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var permBanTarget by remember { mutableStateOf<AdminSessionItem?>(null) }
 
@@ -616,11 +638,35 @@ private fun UsersAndSettingsTab(state: AdminUiState, vm: AdminViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
+            BroadcastBarCard(
+                settings = state.settings,
+                onSave = { vm.updateSettings(it) }
+            )
+        }
+
+        item {
+            UpdateBeamCard(
+                settings = state.settings,
+                onSave = { vm.updateSettings(it) },
+                onInvalidUrl = { msg -> vm.reportError(msg) }
+            )
+        }
+
+        item {
+            AutoGuardCard(
+                settings = state.settings,
+                onSave = { vm.updateSettings(it) }
+            )
+        }
+
+        item {
+            Text("Voice Search", style = MaterialTheme.typography.titleMedium, color = AdminText, modifier = Modifier.padding(top = 4.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search user name or ID") },
+                    placeholder = { Text("Search voice alias or ID") },
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("admin_session_search")
                 )
@@ -687,65 +733,18 @@ private fun UsersAndSettingsTab(state: AdminUiState, vm: AdminViewModel) {
             }
         }
 
-        // Collapsible Server Settings (keeps daily UX clean)
         item {
-            Spacer(modifier = Modifier.height(4.dp))
-            AdminGlassCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable { showServerSettings = !showServerSettings },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("More Settings", style = MaterialTheme.typography.titleMedium, color = AdminText, modifier = Modifier.weight(1f))
-                    Icon(
-                        if (showServerSettings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = AdminMuted
-                    )
-                }
-                AnimatedVisibility(visible = showServerSettings) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        var cooldownText by remember(state.settings.skipCooldownSeconds) {
-                            mutableStateOf(state.settings.skipCooldownSeconds.toString())
-                        }
-                        var reportLimitText by remember(state.settings.maxReportsPerHour) {
-                            mutableStateOf(state.settings.maxReportsPerHour.toString())
-                        }
-                        OutlinedTextField(
-                            value = cooldownText,
-                            onValueChange = { cooldownText = it.filter(Char::isDigit).take(3) },
-                            label = { Text("Skip cooldown (seconds)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = reportLimitText,
-                            onValueChange = { reportLimitText = it.filter(Char::isDigit).take(3) },
-                            label = { Text("Max reports per hour") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        AdminActionButton(
-                            text = "Save Settings",
-                            onClick = {
-                                vm.updateSettings(
-                                    state.settings.copy(
-                                        skipCooldownSeconds = cooldownText.toIntOrNull()?.coerceIn(0, 120) ?: 5,
-                                        maxReportsPerHour = reportLimitText.toIntOrNull()?.coerceIn(1, 100) ?: 10
-                                    )
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            testTag = "admin_save_settings_button"
-                        )
-                    }
-                }
-            }
+            TeamKeysCard(
+                adminRole = state.adminRole,
+                onChangePassword = { curr, next -> vm.changePassword(curr, next) },
+                onAddModerator = { email, pass, role -> vm.addModerator(email, pass, role) }
+            )
         }
 
-        // Collapsible Activity Log
+        item {
+            PurgeVaultCard(onPurge = { vm.runPurgeVault() })
+        }
+
         item {
             AdminGlassCard {
                 Row(
@@ -755,7 +754,7 @@ private fun UsersAndSettingsTab(state: AdminUiState, vm: AdminViewModel) {
                         .clickable { showLogs = !showLogs },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Recent Activity", style = MaterialTheme.typography.titleMedium, color = AdminText, modifier = Modifier.weight(1f))
+                    Text("Audit Trail", style = MaterialTheme.typography.titleMedium, color = AdminText, modifier = Modifier.weight(1f))
                     Icon(
                         if (showLogs) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,

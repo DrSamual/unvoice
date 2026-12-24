@@ -1,8 +1,12 @@
 package com.unvoice.admin.ui
 
 import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.unvoice.admin.data.AddModeratorRequest
+import com.unvoice.admin.data.AdminAnalyticsResponse
 import com.unvoice.admin.data.AdminApiFactory
 import com.unvoice.admin.data.AdminDashboardMetrics
 import com.unvoice.admin.data.AdminLoginRequest
@@ -10,6 +14,7 @@ import com.unvoice.admin.data.AdminReportItem
 import com.unvoice.admin.data.AdminSessionItem
 import com.unvoice.admin.data.AdminTokenVault
 import com.unvoice.admin.data.AuditLogItem
+import com.unvoice.admin.data.ChangePasswordRequest
 import com.unvoice.admin.data.ResolveReportRequest
 import com.unvoice.admin.data.RestrictSessionRequest
 import com.unvoice.admin.data.SystemSettingsDto
@@ -36,7 +41,8 @@ data class AdminUiState(
     val sessions: List<AdminSessionItem> = emptyList(),
     val sessionQuery: String = "",
     val settings: SystemSettingsDto = SystemSettingsDto(),
-    val auditLogs: List<AuditLogItem> = emptyList()
+    val auditLogs: List<AuditLogItem> = emptyList(),
+    val analytics: AdminAnalyticsResponse? = null
 )
 
 class AdminViewModel(application: Application) : AndroidViewModel(application) {
@@ -50,6 +56,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         )
     )
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
+    private var lastUrgentCount = 0
 
     private fun api(): UnvoiceAdminApi? =
         AdminApiFactory.build(_uiState.value.backendUrl) { vault.readToken() }
@@ -123,6 +130,14 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 val sessionsRes = runCatching { client.searchSessions(_uiState.value.sessionQuery.trim()) }
                 val settingsRes = runCatching { client.getSettings() }
                 val logsRes = runCatching { client.getAuditLogs() }
+                val analyticsRes = runCatching { client.getAnalytics() }
+                val nextAnalytics = analyticsRes.getOrNull()
+                if (nextAnalytics != null && nextAnalytics.urgentPending > lastUrgentCount && nextAnalytics.urgentPending > 0) {
+                    playUrgentBeaconChime()
+                }
+                if (nextAnalytics != null) {
+                    lastUrgentCount = nextAnalytics.urgentPending
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -131,6 +146,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                         sessions = sessionsRes.getOrDefault(it.sessions),
                         settings = settingsRes.getOrNull() ?: it.settings,
                         auditLogs = logsRes.getOrDefault(it.auditLogs),
+                        analytics = nextAnalytics ?: it.analytics,
                         error = metricsRes.exceptionOrNull()?.let { err ->
                             friendlyError(err, "Could not reach the server. Tap Refresh to try again.")
                         }
@@ -214,6 +230,72 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 refreshAll()
             }.onFailure { e -> _uiState.update { it.copy(error = friendlyError(e, "Could not pause service.")) } }
         }
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String) {
+        val client = api() ?: return
+        if (currentPassword.length < 8 || newPassword.length < 8) {
+            _uiState.update { it.copy(error = "Both passwords must be at least 8 characters.") }
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { client.changePassword(ChangePasswordRequest(currentPassword, newPassword)) }
+            }
+            res.onSuccess { ok ->
+                _uiState.update { it.copy(notice = ok.message.ifBlank { "Password updated." }) }
+                refreshAll()
+            }.onFailure { e ->
+                _uiState.update { it.copy(error = friendlyError(e, "Could not update password.")) }
+            }
+        }
+    }
+
+    fun addModerator(email: String, password: String, role: String) {
+        val client = api() ?: return
+        if (email.isBlank() || !email.contains("@") || password.length < 8) {
+            _uiState.update { it.copy(error = "Enter a valid email and an 8+ character password.") }
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { client.addModerator(AddModeratorRequest(email.trim(), password, role)) }
+            }
+            res.onSuccess { ok ->
+                _uiState.update { it.copy(notice = ok.message.ifBlank { "Team member added." }) }
+                refreshAll()
+            }.onFailure { e ->
+                _uiState.update { it.copy(error = friendlyError(e, "Could not add team member.")) }
+            }
+        }
+    }
+
+    fun runPurgeVault() {
+        val client = api() ?: return
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { client.runCleanup() } }
+            res.onSuccess { ok ->
+                _uiState.update { it.copy(notice = ok.message.ifBlank { "Old records cleared." }) }
+                refreshAll()
+            }.onFailure { e ->
+                _uiState.update { it.copy(error = friendlyError(e, "Could not clean database.")) }
+            }
+        }
+    }
+
+    private fun playUrgentBeaconChime() {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
+        }
+    }
+
+    fun reportError(message: String) {
+        _uiState.update { it.copy(error = message) }
+    }
+
+    fun reportError(message: String) {
+        _uiState.update { it.copy(error = message) }
     }
 
     fun clearMessages() {
